@@ -1,0 +1,477 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Student Time Management System</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+    <style>
+        :root {
+            --primary: #2563eb;
+            --bg: #f8fafc;
+            --card: #ffffff;
+            --text: #1e293b;
+            --border: #e2e8f0;
+        }
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background-color: var(--bg);
+            color: var(--text);
+            margin: 0;
+            padding: 20px;
+        }
+        header {
+            display: flex;
+            flex-wrap: wrap;
+            justify-content: space-between;
+            align-items: center;
+            gap: 12px;
+            max-width: 1200px;
+            margin: 0 auto 20px auto;
+            padding-bottom: 15px;
+            border-bottom: 2px solid var(--border);
+        }
+        .btn-pdf {
+            background-color: #059669;
+            color: white;
+            border: none;
+            padding: 10px 18px;
+            border-radius: 6px;
+            font-weight: bold;
+            cursor: pointer;
+        }
+        .grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(350px, 1fr));
+            gap: 20px;
+            max-width: 1200px;
+            margin: 0 auto;
+        }
+        .card {
+            background: var(--card);
+            padding: 20px;
+            border-radius: 10px;
+            box-shadow: 0 2px 6px rgba(0,0,0,0.06);
+            border: 1px solid var(--border);
+        }
+        h2 { margin-top: 0; font-size: 1.25rem; color: var(--primary); }
+        .timer-display {
+            font-size: 3rem;
+            font-weight: bold;
+            text-align: center;
+            margin: 15px 0;
+            font-variant-numeric: tabular-nums;
+        }
+        .controls { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin-bottom: 10px; }
+        button {
+            background: var(--primary);
+            color: white;
+            border: none;
+            padding: 8px 14px;
+            border-radius: 5px;
+            cursor: pointer;
+            font-weight: 600;
+        }
+        button.secondary { background: #64748b; }
+        button.danger { background: #dc2626; }
+        input[type="text"], input[type="time"], input[type="number"] {
+            padding: 8px;
+            border: 1px solid var(--border);
+            border-radius: 5px;
+            width: calc(100% - 18px);
+            margin-bottom: 10px;
+        }
+        .progress-bar {
+            width: 100%;
+            background: #e2e8f0;
+            height: 14px;
+            border-radius: 7px;
+            overflow: hidden;
+            margin: 10px 0;
+        }
+        .progress-fill {
+            height: 100%;
+            background: #10b981;
+            width: 0%;
+            transition: width 0.3s ease;
+        }
+        ul { list-style: none; padding: 0; max-height: 220px; overflow-y: auto; }
+        li {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 8px;
+            border-bottom: 1px solid var(--border);
+        }
+        .completed { text-decoration: line-through; color: #94a3b8; }
+        .modal-backdrop {
+            display: none;
+            position: fixed;
+            inset: 0;
+            background: rgba(15, 23, 42, 0.55);
+            align-items: center;
+            justify-content: center;
+            z-index: 50;
+        }
+        .modal {
+            background: white;
+            padding: 24px;
+            border-radius: 10px;
+            max-width: 360px;
+            width: 90%;
+            text-align: center;
+        }
+    </style>
+</head>
+<body>
+
+<header>
+    <div>
+        <h1 style="margin:0;">Student Time Management System</h1>
+        <small id="liveClock">Loading clock...</small>
+    </div>
+    <button onclick="downloadPDF()" class="btn-pdf">Download PDF Report</button>
+</header>
+
+<div class="grid">
+    <!-- 1. Study Timer Card -->
+    <div class="card">
+        <h2>Study Timer & Session Logger</h2>
+        <div class="controls">
+            <button class="secondary" onclick="setMode('stopwatch')">Stopwatch</button>
+            <button class="secondary" onclick="setMode('pomodoro')">Pomodoro (25m)</button>
+            <button class="secondary" onclick="setMode('deep')">Deep Work (50m)</button>
+        </div>
+        <input type="text" id="studySubject" placeholder="Subject (e.g., Mathematics, Physics)">
+        <div class="timer-display" id="timerDisplay">00:00:00</div>
+        <div class="controls">
+            <button onclick="startTimer()">Start</button>
+            <button class="secondary" onclick="pauseTimer()">Pause</button>
+            <button class="danger" onclick="saveAndResetTimer()">Stop & Save</button>
+        </div>
+        <div style="display:flex; gap:8px; margin-top:12px;">
+            <input type="number" id="manualMins" placeholder="Manual mins" style="margin:0;">
+            <button onclick="addManualSession()" style="white-space:nowrap;">Log Mins</button>
+        </div>
+    </div>
+
+    <!-- 2. Alarm Card -->
+    <div class="card">
+        <h2>Study Alarm</h2>
+        <label for="alarmTime">Set Alarm Time:</label>
+        <input type="time" id="alarmTime">
+        <input type="text" id="alarmLabel" placeholder="Reminder note (e.g., Take a 10 min break)">
+        <div class="controls">
+            <button onclick="setAlarm()">Set Alarm</button>
+            <button class="danger" onclick="clearAlarm()">Clear Alarm</button>
+        </div>
+        <p id="alarmStatus" style="text-align:center; font-weight:bold; color:#059669;"></p>
+    </div>
+
+    <!-- 3. Syllabus Tracker Card -->
+    <div class="card">
+        <h2>Syllabus Tracker</h2>
+        <input type="text" id="sylSubject" placeholder="Subject (e.g., Computer Science)">
+        <input type="text" id="sylTopic" placeholder="Topic (e.g., SQL Joins & Indexing)">
+        <button onclick="addSyllabus()" style="width:100%;">Add Topic</button>
+
+        <div style="margin-top: 15px;">
+            <small>Overall Syllabus Completion: <strong id="sylPercent">0%</strong></small>
+            <div class="progress-bar"><div class="progress-fill" id="sylProgress"></div></div>
+        </div>
+        <ul id="syllabusList"></ul>
+    </div>
+
+    <!-- 4. Study Analysis Card -->
+    <div class="card">
+        <h2>Study Time Analysis</h2>
+        <canvas id="studyChart" height="200"></canvas>
+        <h3 style="font-size: 1rem; margin-top: 15px;">Recent Study Logs</h3>
+        <ul id="recentLogs"></ul>
+    </div>
+</div>
+
+<div class="modal-backdrop" id="alarmModal">
+    <div class="modal">
+        <h2 style="color:#dc2626;">Study Alarm!</h2>
+        <p id="modalText" style="font-size:1.1rem; margin:16px 0;"></p>
+        <button onclick="dismissAlarmModal()">Dismiss</button>
+    </div>
+</div>
+
+<script>
+    const STORAGE_SESSIONS = 'stms_sessions_v1';
+    const STORAGE_SYLLABUS = 'stms_syllabus_v1';
+
+    function getSessions() {
+        return JSON.parse(localStorage.getItem(STORAGE_SESSIONS) || '[]');
+    }
+    function saveSessions(data) {
+        localStorage.setItem(STORAGE_SESSIONS, JSON.stringify(data));
+    }
+    function getSyllabus() {
+        return JSON.parse(localStorage.getItem(STORAGE_SYLLABUS) || '[]');
+    }
+    function saveSyllabus(data) {
+        localStorage.setItem(STORAGE_SYLLABUS, JSON.stringify(data));
+    }
+
+    // Live Clock & Alarm Check
+    let activeAlarm = null;
+    setInterval(() => {
+        const now = new Date();
+        document.getElementById('liveClock').innerText = now.toLocaleString();
+        if (!activeAlarm) return;
+        const currentHM = String(now.getHours()).padStart(2, '0') + ":" + String(now.getMinutes()).padStart(2, '0');
+        if (currentHM === activeAlarm.time && now.getSeconds() === 0) {
+            playBeep();
+            document.getElementById('modalText').innerText = activeAlarm.label;
+            document.getElementById('alarmModal').style.display = 'flex';
+            clearAlarm();
+        }
+    }, 1000);
+
+    // Timer
+    let mode = 'stopwatch';
+    let seconds = 0;
+    let initialCountdown = 0;
+    let timerInterval = null;
+
+    function setMode(newMode) {
+        pauseTimer();
+        mode = newMode;
+        if (mode === 'stopwatch') { seconds = 0; initialCountdown = 0; }
+        if (mode === 'pomodoro') { seconds = 25 * 60; initialCountdown = seconds; }
+        if (mode === 'deep') { seconds = 50 * 60; initialCountdown = seconds; }
+        updateTimerDisplay();
+    }
+
+    function updateTimerDisplay() {
+        const hrs = String(Math.floor(seconds / 3600)).padStart(2, '0');
+        const mins = String(Math.floor((seconds % 3600) / 60)).padStart(2, '0');
+        const secs = String(seconds % 60).padStart(2, '0');
+        document.getElementById('timerDisplay').innerText = `${hrs}:${mins}:${secs}`;
+    }
+
+    function startTimer() {
+        if (timerInterval) return;
+        timerInterval = setInterval(() => {
+            if (mode === 'stopwatch') {
+                seconds++;
+            } else {
+                if (seconds > 0) {
+                    seconds--;
+                } else {
+                    playBeep();
+                    saveAndResetTimer();
+                    return;
+                }
+            }
+            updateTimerDisplay();
+        }, 1000);
+    }
+
+    function pauseTimer() {
+        clearInterval(timerInterval);
+        timerInterval = null;
+    }
+
+    function saveAndResetTimer() {
+        pauseTimer();
+        const studiedSeconds = mode === 'stopwatch' ? seconds : (initialCountdown - seconds);
+        if (studiedSeconds < 5) {
+            setMode(mode);
+            return;
+        }
+        const subject = document.getElementById('studySubject').value.trim() || "General Study";
+        const sessions = getSessions();
+        sessions.unshift({
+            subject,
+            duration_minutes: Number((studiedSeconds / 60).toFixed(2)),
+            date: new Date().toISOString().slice(0, 10)
+        });
+        saveSessions(sessions);
+        setMode(mode);
+        renderAnalytics();
+    }
+
+    function addManualSession() {
+        const mins = parseFloat(document.getElementById('manualMins').value);
+        if (!mins || mins <= 0) return;
+        const subject = document.getElementById('studySubject').value.trim() || "General Study";
+        const sessions = getSessions();
+        sessions.unshift({
+            subject,
+            duration_minutes: Number(mins.toFixed(2)),
+            date: new Date().toISOString().slice(0, 10)
+        });
+        saveSessions(sessions);
+        document.getElementById('manualMins').value = "";
+        renderAnalytics();
+    }
+
+    // Alarm
+    function playBeep() {
+        const ctx = new (window.AudioContext || window.webkitAudioContext)();
+        const osc = ctx.createOscillator();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(880, ctx.currentTime);
+        osc.connect(ctx.destination);
+        osc.start();
+        setTimeout(() => osc.stop(), 1500);
+    }
+
+    function setAlarm() {
+        const timeVal = document.getElementById('alarmTime').value;
+        const label = document.getElementById('alarmLabel').value || "Study Alarm!";
+        if (!timeVal) return;
+        activeAlarm = { time: timeVal, label };
+        document.getElementById('alarmStatus').innerText = `Alarm set for ${timeVal} (${label})`;
+    }
+
+    function clearAlarm() {
+        activeAlarm = null;
+        document.getElementById('alarmStatus').innerText = "";
+    }
+
+    function dismissAlarmModal() {
+        document.getElementById('alarmModal').style.display = 'none';
+    }
+
+    // Syllabus
+    function renderSyllabus() {
+        const items = getSyllabus();
+        const list = document.getElementById('syllabusList');
+        list.innerHTML = "";
+        let completedCount = 0;
+
+        items.forEach((item, idx) => {
+            if (item.completed) completedCount++;
+            const li = document.createElement('li');
+            li.innerHTML = `
+                <span class="${item.completed ? 'completed' : ''}" style="cursor:pointer;" onclick="toggleSyllabus(${idx})">
+                    <input type="checkbox" ${item.completed ? 'checked' : ''}>
+                    <strong>[${item.subject}]</strong> ${item.topic}
+                </span>
+                <button class="danger" style="padding:2px 8px;" onclick="deleteSyllabus(${idx})">X</button>
+            `;
+            list.appendChild(li);
+        });
+
+        const pct = items.length ? Math.round((completedCount / items.length) * 100) : 0;
+        document.getElementById('sylPercent').innerText = pct + "%";
+        document.getElementById('sylProgress').style.width = pct + "%";
+    }
+
+    function addSyllabus() {
+        const subject = document.getElementById('sylSubject').value.trim();
+        const topic = document.getElementById('sylTopic').value.trim();
+        if (!subject || !topic) return;
+        const items = getSyllabus();
+        items.push({ subject, topic, completed: false });
+        saveSyllabus(items);
+        document.getElementById('sylTopic').value = "";
+        renderSyllabus();
+    }
+
+    function toggleSyllabus(idx) {
+        const items = getSyllabus();
+        items[idx].completed = !items[idx].completed;
+        saveSyllabus(items);
+        renderSyllabus();
+    }
+
+    function deleteSyllabus(idx) {
+        const items = getSyllabus();
+        items.splice(idx, 1);
+        saveSyllabus(items);
+        renderSyllabus();
+    }
+
+    // Analytics
+    let chartInstance = null;
+    function renderAnalytics() {
+        const sessions = getSessions();
+        const grouped = {};
+        sessions.forEach(s => {
+            grouped[s.subject] = (grouped[s.subject] || 0) + s.duration_minutes;
+        });
+
+        const labels = Object.keys(grouped);
+        const values = Object.values(grouped).map(v => Number(v.toFixed(2)));
+
+        const ctx = document.getElementById('studyChart').getContext('2d');
+        if (chartInstance) chartInstance.destroy();
+
+        chartInstance = new Chart(ctx, {
+            type: 'doughnut',
+            data: {
+                labels: labels.length ? labels : ['No Data Yet'],
+                datasets: [{
+                    data: values.length ? values : [1],
+                    backgroundColor: ['#2563eb', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6', '#06b6d4']
+                }]
+            },
+            options: { responsive: true, plugins: { legend: { position: 'bottom' } } }
+        });
+
+        const logsList = document.getElementById('recentLogs');
+        logsList.innerHTML = "";
+        sessions.slice(0, 10).forEach(log => {
+            const li = document.createElement('li');
+            li.innerHTML = `<span><strong>${log.subject}</strong> (${log.date})</span><span>${log.duration_minutes} mins</span>`;
+            logsList.appendChild(li);
+        });
+    }
+
+    // PDF Export
+    function downloadPDF() {
+        const { jsPDF } = window.jspdf;
+        const doc = new jsPDF();
+        const sessions = getSessions();
+        const syllabus = getSyllabus();
+
+        doc.setFontSize(18);
+        doc.text("Student Study & Syllabus Report", 14, 20);
+        doc.setFontSize(10);
+        doc.text(`Generated: ${new Date().toLocaleString()}`, 14, 28);
+
+        let y = 40;
+        doc.setFontSize(14);
+        doc.text("1. Study Time by Subject", 14, y);
+        y += 8;
+        doc.setFontSize(11);
+
+        const grouped = {};
+        let total = 0;
+        sessions.forEach(s => {
+            grouped[s.subject] = (grouped[s.subject] || 0) + s.duration_minutes;
+            total += s.duration_minutes;
+        });
+
+        Object.entries(grouped).forEach(([subj, mins]) => {
+            doc.text(`- ${subj}: ${mins.toFixed(2)} mins`, 16, y);
+            y += 7;
+        });
+        doc.text(`Total Study Time: ${total.toFixed(2)} mins`, 16, y);
+        y += 12;
+
+        doc.setFontSize(14);
+        doc.text("2. Syllabus Status", 14, y);
+        y += 8;
+        doc.setFontSize(11);
+        syllabus.forEach(item => {
+            if (y > 275) { doc.addPage(); y = 20; }
+            doc.text(`[${item.completed ? 'Done' : 'Pending'}] ${item.subject}: ${item.topic}`, 16, y);
+            y += 7;
+        });
+
+        doc.save("Student_Study_Report.pdf");
+    }
+
+    renderSyllabus();
+    renderAnalytics();
+</script>
+</body>
+</html>

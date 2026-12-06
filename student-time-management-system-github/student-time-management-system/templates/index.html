@@ -1,0 +1,346 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Student Time Management System</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        :root {
+            --primary: #2563eb;
+            --bg: #f8fafc;
+            --card: #ffffff;
+            --text: #1e293b;
+            --border: #e2e8f0;
+        }
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background-color: var(--bg);
+            color: var(--text);
+            margin: 0;
+            padding: 20px;
+        }
+        header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            max-width: 1200px;
+            margin: 0 auto 20px auto;
+            padding-bottom: 15px;
+            border-bottom: 2px solid var(--border);
+        }
+        .btn-pdf {
+            background-color: #059669;
+            color: white;
+            text-decoration: none;
+            padding: 10px 18px;
+            border-radius: 6px;
+            font-weight: bold;
+        }
+        .grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(350px, 1fr));
+            gap: 20px;
+            max-width: 1200px;
+            margin: 0 auto;
+        }
+        .card {
+            background: var(--card);
+            padding: 20px;
+            border-radius: 10px;
+            box-shadow: 0 2px 6px rgba(0,0,0,0.06);
+            border: 1px solid var(--border);
+        }
+        h2 { margin-top: 0; font-size: 1.25rem; color: var(--primary); }
+        .timer-display {
+            font-size: 3rem;
+            font-weight: bold;
+            text-align: center;
+            margin: 15px 0;
+            font-variant-numeric: tabular-nums;
+        }
+        .controls { display: flex; gap: 10px; justify-content: center; margin-bottom: 10px; }
+        button {
+            background: var(--primary);
+            color: white;
+            border: none;
+            padding: 8px 14px;
+            border-radius: 5px;
+            cursor: pointer;
+            font-weight: 600;
+        }
+        button.secondary { background: #64748b; }
+        button.danger { background: #dc2626; }
+        input[type="text"], input[type="time"], input[type="number"] {
+            padding: 8px;
+            border: 1px solid var(--border);
+            border-radius: 5px;
+            width: calc(100% - 18px);
+            margin-bottom: 10px;
+        }
+        .progress-bar {
+            width: 100%;
+            background: #e2e8f0;
+            height: 14px;
+            border-radius: 7px;
+            overflow: hidden;
+            margin: 10px 0;
+        }
+        .progress-fill {
+            height: 100%;
+            background: #10b981;
+            width: 0%;
+            transition: width 0.3s ease;
+        }
+        ul { list-style: none; padding: 0; max-height: 220px; overflow-y: auto; }
+        li {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 8px;
+            border-bottom: 1px solid var(--border);
+        }
+        .completed { text-decoration: line-through; color: #94a3b8; }
+    </style>
+</head>
+<body>
+
+<header>
+    <div>
+        <h1 style="margin:0;">Student Time Management System</h1>
+        <small>Track Study Hours, Alarms, Syllabus & Export Reports</small>
+    </div>
+    <a href="/download_pdf" class="btn-pdf">Download PDF Report</a>
+</header>
+
+<div class="grid">
+    <!-- 1. Study Timer Card -->
+    <div class="card">
+        <h2>Study Timer & Session Logger</h2>
+        <input type="text" id="studySubject" placeholder="Subject (e.g., Mathematics, Physics)">
+        <div class="timer-display" id="timerDisplay">00:00:00</div>
+        <div class="controls">
+            <button onclick="startTimer()">Start</button>
+            <button class="secondary" onclick="pauseTimer()">Pause</button>
+            <button class="danger" onclick="saveAndResetTimer()">Stop & Save</button>
+        </div>
+        <p style="font-size: 0.85rem; color: #64748b; text-align: center;">
+            Stopping saves your session directly to the SQL database.
+        </p>
+    </div>
+
+    <!-- 2. Alarm Card -->
+    <div class="card">
+        <h2>Study Alarm</h2>
+        <label for="alarmTime">Set Alarm Time:</label>
+        <input type="time" id="alarmTime">
+        <input type="text" id="alarmLabel" placeholder="Reminder note (e.g., Take a 10 min break)">
+        <div class="controls">
+            <button onclick="setAlarm()">Set Alarm</button>
+            <button class="danger" onclick="clearAlarm()">Clear Alarm</button>
+        </div>
+        <p id="alarmStatus" style="text-align:center; font-weight:bold; color:#059669;"></p>
+    </div>
+
+    <!-- 3. Syllabus Tracker Card -->
+    <div class="card">
+        <h2>Syllabus Tracker</h2>
+        <input type="text" id="sylSubject" placeholder="Subject (e.g., Computer Science)">
+        <input type="text" id="sylTopic" placeholder="Topic (e.g., SQL Joins & Indexing)">
+        <button onclick="addSyllabus()" style="width:100%;">Add Topic</button>
+
+        <div style="margin-top: 15px;">
+            <small>Overall Syllabus Completion: <strong id="sylPercent">0%</strong></small>
+            <div class="progress-bar"><div class="progress-fill" id="sylProgress"></div></div>
+        </div>
+        <ul id="syllabusList"></ul>
+    </div>
+
+    <!-- 4. Study Analysis Card -->
+    <div class="card">
+        <h2>Study Time Analysis</h2>
+        <canvas id="studyChart" height="200"></canvas>
+        <h3 style="font-size: 1rem; margin-top: 15px;">Recent Study Logs</h3>
+        <ul id="recentLogs"></ul>
+    </div>
+</div>
+
+<script>
+    // --- 1. Timer Logic ---
+    let seconds = 0;
+    let timerInterval = null;
+
+    function updateTimerDisplay() {
+        const hrs = String(Math.floor(seconds / 3600)).padStart(2, '0');
+        const mins = String(Math.floor((seconds % 3600) / 60)).padStart(2, '0');
+        const secs = String(seconds % 60).padStart(2, '0');
+        document.getElementById('timerDisplay').innerText = `${hrs}:${mins}:${secs}`;
+    }
+
+    function startTimer() {
+        if (timerInterval) return;
+        timerInterval = setInterval(() => {
+            seconds++;
+            updateTimerDisplay();
+        }, 1000);
+    }
+
+    function pauseTimer() {
+        clearInterval(timerInterval);
+        timerInterval = null;
+    }
+
+    async function saveAndResetTimer() {
+        pauseTimer();
+        if (seconds < 5) {
+            alert("Study for at least 5 seconds before saving!");
+            seconds = 0;
+            updateTimerDisplay();
+            return;
+        }
+        const subject = document.getElementById('studySubject').value || "General Study";
+        const durationMinutes = seconds / 60;
+
+        await fetch('/api/sessions', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ subject: subject, duration: durationMinutes })
+        });
+
+        seconds = 0;
+        updateTimerDisplay();
+        loadAnalytics();
+    }
+
+    // --- 2. Alarm Logic (Web Audio API Beep) ---
+    let activeAlarm = null;
+
+    function playBeep() {
+        const ctx = new (window.AudioContext || window.webkitAudioContext)();
+        const osc = ctx.createOscillator();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(880, ctx.currentTime);
+        osc.connect(ctx.destination);
+        osc.start();
+        setTimeout(() => osc.stop(), 1500);
+    }
+
+    function setAlarm() {
+        const timeVal = document.getElementById('alarmTime').value;
+        const label = document.getElementById('alarmLabel').value || "Study Alarm!";
+        if (!timeVal) return alert("Please select a time.");
+        activeAlarm = { time: timeVal, label: label };
+        document.getElementById('alarmStatus').innerText = `Alarm set for ${timeVal} (${label})`;
+    }
+
+    function clearAlarm() {
+        activeAlarm = null;
+        document.getElementById('alarmStatus').innerText = "";
+    }
+
+    setInterval(() => {
+        if (!activeAlarm) return;
+        const now = new Date();
+        const currentHM = String(now.getHours()).padStart(2, '0') + ":" + String(now.getMinutes()).padStart(2, '0');
+        if (currentHM === activeAlarm.time && now.getSeconds() === 0) {
+            playBeep();
+            alert("ALARM: " + activeAlarm.label);
+            clearAlarm();
+        }
+    }, 1000);
+
+    // --- 3. Syllabus Management ---
+    async function loadSyllabus() {
+        const res = await fetch('/api/syllabus');
+        const items = await res.json();
+        const list = document.getElementById('syllabusList');
+        list.innerHTML = "";
+
+        let completedCount = 0;
+        items.forEach(item => {
+            if (item.completed) completedCount++;
+            const li = document.createElement('li');
+            li.innerHTML = `
+                <span class="${item.completed ? 'completed' : ''}" style="cursor:pointer;" onclick="toggleSyllabus(${item.id})">
+                    <input type="checkbox" ${item.completed ? 'checked' : ''}>
+                    <strong>[${item.subject}]</strong> ${item.topic}
+                </span>
+                <button class="danger" style="padding:2px 8px;" onclick="deleteSyllabus(${item.id})">X</button>
+            `;
+            list.appendChild(li);
+        });
+
+        const pct = items.length ? Math.round((completedCount / items.length) * 100) : 0;
+        document.getElementById('sylPercent').innerText = pct + "%";
+        document.getElementById('sylProgress').style.width = pct + "%";
+    }
+
+    async function addSyllabus() {
+        const subject = document.getElementById('sylSubject').value.trim();
+        const topic = document.getElementById('sylTopic').value.trim();
+        if (!subject || !topic) return alert("Enter both subject and topic.");
+
+        await fetch('/api/syllabus', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ subject, topic })
+        });
+        document.getElementById('sylTopic').value = "";
+        loadSyllabus();
+    }
+
+    async function toggleSyllabus(id) {
+        await fetch(`/api/syllabus/${id}/toggle`, { method: 'POST' });
+        loadSyllabus();
+    }
+
+    async function deleteSyllabus(id) {
+        await fetch(`/api/syllabus/${id}`, { method: 'DELETE' });
+        loadSyllabus();
+    }
+
+    // --- 4. Study Time Analysis Chart ---
+    let chartInstance = null;
+
+    async function loadAnalytics() {
+        const res = await fetch('/api/sessions');
+        const data = await res.json();
+
+        const labels = data.analytics.map(a => a.subject);
+        const values = data.analytics.map(a => Number(a.total_minutes).toFixed(2));
+
+        const ctx = document.getElementById('studyChart').getContext('2d');
+        if (chartInstance) chartInstance.destroy();
+
+        chartInstance = new Chart(ctx, {
+            type: 'doughnut',
+            data: {
+                labels: labels.length ? labels : ['No Data Yet'],
+                datasets: [{
+                    data: values.length ? values : [1],
+                    backgroundColor: ['#2563eb', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6', '#06b6d4']
+                }]
+            },
+            options: {
+                responsive: true,
+                plugins: {
+                    legend: { position: 'bottom' }
+                }
+            }
+        });
+
+        const logsList = document.getElementById('recentLogs');
+        logsList.innerHTML = "";
+        data.logs.forEach(log => {
+            const li = document.createElement('li');
+            li.innerHTML = `<span><strong>${log.subject}</strong> (${log.date})</span><span>${log.duration_minutes} mins</span>`;
+            logsList.appendChild(li);
+        });
+    }
+
+    loadSyllabus();
+    loadAnalytics();
+</script>
+
+</body>
+</html>
